@@ -1,0 +1,9 @@
+{
+  "api": 2,
+  "id": "sensor",
+  "version": "2.0.0",
+  "runtime": "python",
+  "observe": true,
+  "state_schema": null,
+  "actions": []
+}

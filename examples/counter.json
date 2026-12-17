@@ -1,0 +1,33 @@
+{
+  "api": 2,
+  "id": "counter",
+  "version": "2.0.0",
+  "runtime": "python",
+  "observe": true,
+  "state_schema": 1,
+  "settings_schema": {
+    "type":"object",
+    "properties":{"announce":{"type":"boolean","default":false}},
+    "required":[]
+  },
+  "ui_schema":{"pages":[
+    {"id":"startup","title":"启动行为","groups":[
+      {"title":"首次初始化","fields":[
+        {"key":"announce","widget":"switch","label":"首次启动时提交观察","help":"需要存储与观察授权，已有快照的实例不会重复发出。"}
+      ]}
+    ]}
+  ]},
+  "actions": [
+    {
+      "name": "read",
+      "description": "读取本实例计数器的初始化次数。未授权持久化时只返回本次进程的计数。",
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "continuous": false
+    }
+  ]
+}

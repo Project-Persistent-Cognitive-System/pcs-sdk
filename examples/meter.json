@@ -1,0 +1,34 @@
+{
+  "api": 2,
+  "id": "meter",
+  "version": "2.1.0",
+  "runtime": "python",
+  "observe": false,
+  "state_schema": null,
+  "actions": [
+    {
+      "name": "tempo",
+      "description": "Validate a chosen tempo in beats per minute.",
+      "parameters": {"type":"object","properties":{"bpm":{"type":"integer"}},"required":["bpm"],"additionalProperties":false},
+      "continuous": false,
+      "flow": {"provides":{"contract":"music.bpm@1","kind":"integer"}}
+    },
+    {
+      "name": "period",
+      "description": "Convert tempo to milliseconds per beat.",
+      "parameters": {"type":"object","properties":{"input":{"type":"integer"}},"required":["input"],"additionalProperties":false},
+      "continuous": false,
+      "flow": {
+        "accepts":{"contract":"music.bpm@1","kind":"integer"},
+        "provides":{"contract":"music.beat_ms@1","kind":"number"}
+      }
+    },
+    {
+      "name": "bar",
+      "description": "Measure one four-beat bar.",
+      "parameters": {"type":"object","properties":{"input":{"type":"number"}},"required":["input"],"additionalProperties":false},
+      "continuous": false,
+      "flow": {"accepts":{"contract":"music.beat_ms@1","kind":"number"}}
+    }
+  ]
+}

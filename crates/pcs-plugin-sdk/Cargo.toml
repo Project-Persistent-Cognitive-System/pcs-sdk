@@ -1,0 +1,22 @@
+[package]
+name = "pcs-plugin-sdk"
+version = "0.1.1-alpha"
+license = "Apache-2.0"
+repository = "https://github.com/Project-Persistent-Cognitive-System/pcs-sdk"
+description = "Rust runtime and lifecycle hooks for PCS process plugins"
+edition = "2021"
+rust-version = "1.80"
+
+[lints.clippy]
+unwrap_used = "deny"
+await_holding_lock = "deny"
+
+[dependencies]
+pcs-plugin-protocol = { path = "../pcs-plugin-protocol" }
+pcs-plugin-ipc = { path = "../pcs-plugin-ipc" }
+tokio = { version = "1.40", features = ["rt", "io-std", "macros", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+serde_json = "1"
+
+[dev-dependencies]
+tokio = { version = "1.40", features = ["process", "rt-multi-thread", "io-util"] }

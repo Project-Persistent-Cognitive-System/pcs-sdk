@@ -1,0 +1,100 @@
+syntax = "proto3";
+package pcs.plugin.v2;
+
+// Every message is framed as big-endian u32 length + serialized Envelope.
+// Hello authenticates each channel separately. All subsequent frames retain the
+// generation of that connection. An empty or unknown body is a protocol error.
+message Envelope {
+  string generation = 1;
+  oneof body {
+    Hello hello = 2;
+    Activate activate = 3;
+    Empty activated = 4;
+    Empty start = 5;
+    Empty stop = 6;
+    Grant grant = 7;
+    Boundary boundary = 8;
+    Revoke revoke = 9;
+    Renew renew = 10;
+    Execute execute = 11;
+    Observe observe = 12;
+    Load load = 13;
+    Save save = 14;
+    Reply reply = 15;
+    Outcome result = 16;
+    Project project = 17;
+    Report report = 18;
+    Usage usage = 19;
+  }
+}
+message Empty {}
+message Hello { uint32 api = 1; string token = 2; bool control = 3; }
+message Activate {
+  string id = 1;
+  string instance = 2;
+  string version = 3;
+  string arena = 4;
+  bool offline = 5;
+  bool observe = 6;
+  repeated string actions = 7;
+  bool storage = 8;
+  bytes settings_json = 9;
+}
+// Absolute deadlines in Unix milliseconds are converted once to a capped
+// monotonic deadline on receipt. Renew never changes revision or intent.
+message Grant {
+  string task = 1;
+  uint64 revision = 2;
+  uint64 expires_ms = 3;
+  string instruction = 4;
+  Phase phase = 5;
+  bool renewal = 6;
+}
+enum Phase { INVALID = 0; RUNNING = 1; BLOCKED = 2; YIELDING = 3; }
+message Boundary { string task = 1; uint64 revision = 2; uint64 committed = 3; bool blocked = 4; }
+message Revoke { string task = 1; }
+message Renew { string task = 1; uint64 revision = 2; }
+message Execute {
+  string task = 1;
+  string action = 2;
+  bytes args_json = 3;
+  bool continuous = 4;
+  uint64 revision = 5;
+  uint64 expires_ms = 6;
+  ContextView context = 7;
+}
+message Attachment { string mime = 1; bytes data = 2; }
+message Observe {
+  uint64 id = 1;
+  string content = 2;
+  repeated Attachment attachments = 3;
+  string task = 4;
+  bool uncertainty = 5;
+}
+message Load { uint64 id = 1; }
+message Save { uint64 id = 1; uint64 expected = 2; bytes value_json = 3; }
+message Reply { uint64 id = 1; bool ok = 2; bytes value_json = 3; string error = 4; }
+message Outcome { string task = 1; bool ok = 2; bytes value_json = 3; uint64 revision = 4; }
+message ContextView {
+  uint64 version = 1;
+  string intent = 2;
+  string style = 3;
+  string mood = 4;
+  repeated string goals = 5;
+  repeated string memories = 6;
+  repeated string decisions = 7;
+}
+message Project { string task = 1; uint64 revision = 2; ContextView context = 3; }
+// The host treats both grades as untrusted. Neither asserts verified delivery.
+enum Evidence { UNKNOWN = 0; GENERATED = 1; EXECUTED = 2; }
+message Report {
+  string task = 1;
+  uint64 revision = 2;
+  uint64 seq = 3;
+  uint64 start = 4;
+  uint64 end = 5;
+  Evidence evidence = 6;
+  string text = 7;
+  bool estimated = 8;
+}
+message Usage { string task = 1; uint64 units = 2; }

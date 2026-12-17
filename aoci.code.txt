@@ -1,0 +1,70 @@
+#AOCI-CODE-VOLUME: 1
+
+===H:/PCS/dev/plugin-kit/===
+.gitattributes[FC5T]: F:以 LF 检出套件文本并保留二进制字节 | R:code:AGENTS.md | A:- | S:工作树换行改变会造成认知基线摘要漂移
+.gitignore[FV4T]: F:过滤编译树、Python 缓存、插件包、日志与本机配置备份 | R:code:.codex/config.toml | A:- | S:可迁移的项目绑定随仓库交付
+AGENTS.md[SG9S]: F:规定 SDK 的跨语言验收、主干与标签治理、兼容性处置及 AOCI 认知维护纪律 | R:code:Cargo.toml,code:PLUGIN_API.md,code:.github/workflows/ci.yml,code:.codex/config.toml | A:main,Conventional Commits,SemVer,AOCI | S:三包独立于宿主同号演进，不引用认知包。语音和主仓锁定同一合并后提交。旧标签不可移动，发布须明确授权
+Cargo.lock[FV7L]: F:为独立三包工作区锁定本地包和外部依赖的版本及校验和 | R:code:Cargo.toml,code:crates/pcs-plugin-protocol/Cargo.toml | A:lock-v3,pcs-plugin-sdk,pcs-plugin-protocol,pcs-plugin-ipc | S:宿主集成编译采用宿主自己的锁文件，源码相同仍需比对版本
+Cargo.toml[FV8T]: F:以 Cargo resolver 2 聚合进程协议、IPC 和插件 SDK 的独立构建 | R:code:crates/pcs-plugin-protocol/Cargo.toml,code:crates/pcs-plugin-ipc/Cargo.toml,code:crates/pcs-plugin-sdk/Cargo.toml,code:Cargo.lock | A:workspace.members,workspace.resolver | S:各包版本和依赖保留在各自清单，支持宿主检出后纳入另一工作区
+PLUGIN_API.md[SE9M]: F:定义 v2 插件开发、设置与目录引用、持续控制和离散端口组合，示范原生插件的构建、打包及分级授权 | R:code:README.md,code:pcs_plugin.py,code:crates/pcs-plugin-protocol/pcs.proto,code:crates/pcs-plugin-sdk/src/lib.rs,code:pcs_sdk.py,code:examples/meter.json | A:pcsp,settings_schema,ui_schema,flow,share,effect | S:控制面契约随宿主独立分发。Cargo 产物须以单链接普通文件打包，目录选择含当前代次的标识，插件只收局部动作名。端口需同场域同通道授权，替换另需受信用途。返回值与执行自报无权证明交付，进程无系统沙箱
+README.md[SE8S]: F:指导插件打包、授权、启停、热换与回退，说明独立验证、端口组合和分发许可 | R:code:PLUGIN_API.md,code:pcs_plugin.py,code:examples/counter.json,code:examples/pulse.mjs,code:examples/meter.py,code:smoke.py,code:LICENSE,code:THIRD_PARTY_NOTICES.md | A:pack,install,enable,reload,rollback,uninstall | S:安装不启动载荷，启用要求摘要和信任。回退不恢复快照。使用 Python 打包选项会复制 SDK 源码，分发时另附许可，原生插件按实际链接库核对
+generate_wire.py[XV7T]: F:从 v2 协议描述符导出 Python 与 Node 字段表和源摘要并支持只读一致性核对 | R:code:crates/pcs-plugin-protocol/pcs.proto,code:pcs_wire.py,code:examples/pulse.mjs | A:render,main,SCHEMA | S:每份源码只允许一个生成区段。拒绝不受支持的压缩重复标量，普通运行不需 protoc
+pcs_plugin.py[XE9L]: F:检查 v2 包、声明式表单、数据端口与授权，管理摘要固定的安装、换代、回退和卸载 | R:code:PLUGIN_API.md,code:pcs_sdk.py,code:pcs_wire.py,code:test_pack.py,code:examples/meter.json,code:smoke.py | A:validate,check_binding,authorize,package,manage,writer | S:清单校验不运行载荷。共享限声明端口，替换用途只能绑定已授权动作。写前复核配置原像。回退需重授，仍有引用时禁止删包，卸载不清空外部状态
+pcs_sdk.py[LE9L]: F:提供 Python 异步双通道和插件生命周期，封装授权观察、快照、执行边界、投影及效果报告 | R:code:pcs_wire.py,code:PLUGIN_API.md,code:test_sdk.py,code:examples/counter.py,code:examples/meter.py | A:Plugin,Context,Task,ContextView,image,serve | S:接收到期值只换算一次单调时限，提前续期不自行延权，边界暂停。Start 前不运行待执行动作，撤销或结束后任务不可复用。控制读写与数据分开
+pcs_wire.py[LN8S]: F:以标准库按生成字段表编解码 Python 协议子集并构造长度受限的大端帧 | R:code:generate_wire.py,code:crates/pcs-plugin-protocol/pcs.proto,code:pcs_sdk.py,code:test_sdk.py | A:SCHEMA,encode,decode,frame | S:未知字段、重复单值、数值溢出、错误代次和多操作均拒绝。重复字段保序，缺省标量按协议恢复
+smoke.py[TE8L]: F:用独立离线宿主检验跨语言安装、配置、热换、异常恢复、撤权与进程回收 | R:code:pcs_plugin.py,code:pcs_sdk.py,code:examples/counter.json,code:examples/pulse.mjs,code:PLUGIN_API.md,code:test_sdk.py | A:Instance,process_table,exercise,raw_probe,exercise_voice_settings,PCS_TEST_TEMPLATES | S:安装不得执行载荷。无效配置撤下行动。语音须另给可信包，不接云服务。macOS 限时读取 PID 和父 PID，异常或缺本进程即失败。快照异常仍关闭宿主，正常退出复查原子进程均消失
+test_pack.py[TE8M]: F:检验打包可复现性、权限与端口、更新回退、路径边界及原子发布失败时的配置完整性 | R:code:pcs_plugin.py,code:examples/meter.json,code:pcs_sdk.py | A:Distribution,test_data_permissions_cannot_create_ports_or_change_destination,test_failed_publish_and_concurrent_writer_preserve_config | S:无效版本、通道、用途或重复授权都不能生成配置。重载应保留显式共享范围
+test_sdk.py[TN8M]: F:用本机对端验证 Python 与 Node 协议时序、存储、续租、投影、撤销、异常帧及进程表观测 | R:code:pcs_sdk.py,code:pcs_wire.py,code:examples/pulse.mjs,code:examples/counter.py,code:examples/sensor.py,code:smoke.py,code:.github/workflows/ci.yml | A:Peer,Protocol,ProcessAccounting,test_only_sensor_without_an_action,test_wrong_channel_generation_and_bad_lengths_fail_closed | S:观察须晚于 Start，安装授权策略另测。用真实传感器进程核对父子关系及停止后的回收，另注入 macOS 空表、缺项、重复或畸形行以防误判
+LICENSE[SG8M]: F:提供 PCS 插件开发套件采用的 Apache License 2.0 正文与适用说明 | R:code:README.md,code:THIRD_PARTY_NOTICES.md,code:ci/release.py | A:Apache-2.0 | S:官方原文按字节核验。再分发需附副本、标明修改并保留适用的归属声明，不授予常规说明范围以外的商标权
+THIRD_PARTY_NOTICES.md[SV8T]: F:界定源码包交付范围，记录协议生成工具、锁定依赖的来源与 SPDX 表达式 | R:code:Cargo.lock,code:ci/release.py,code:LICENSE,code:generate_wire.py,code:crates/pcs-plugin-protocol/regenerate.py | A:dependency_table,SPDX | S:源码归档不内嵌依赖、工具链或宿主。表内含目标平台专用包与过程宏，不代表所有插件二进制都含这些库。锁变动后需按离线元数据更新表格
+
+===H:/PCS/dev/plugin-kit/.codex/===
+config.toml[FC5T]: F:从当前工作目录启动独立仓库的 AOCI MCP 服务 | R:code:AGENTS.md | A:mcp_servers.aoci | S:要求 pwsh。优先使用 Windows 用户级安装，其他情况按 PATH 查找
+
+===H:/PCS/dev/plugin-kit/crates/pcs-plugin-ipc/===
+Cargo.toml[FV7T]: F:声明本机双通道包的许可、源码仓、协议路径与异步通信依赖 | R:code:LICENSE,code:crates/pcs-plugin-protocol/Cargo.toml,code:crates/pcs-plugin-ipc/src/platform.rs | A:pcs-plugin-ipc,license,dependencies | S:仅 Unix 引入临时端点目录依赖，Windows 通过目标特性按需启用安全描述符接口
+
+===H:/PCS/dev/plugin-kit/crates/pcs-plugin-ipc/src/===
+channel.rs[RN8S]: F:分离读写任务，按方向和代次验帧，对收发分别限制队列与字节预算 | R:code:crates/pcs-plugin-ipc/src/lib.rs,code:crates/pcs-plugin-protocol/src/lib.rs,code:crates/pcs-plugin-ipc/src/tests.rs | A:Sender,Channel,try_send,send,recv,closed | S:队列各16项，字节许可随待发送帧保留到写完。控制拥塞立即取消两个通道，读取取消不丢半帧，写入不得超越之前的投影
+lib.rs[LN9S]: F:提供私有单行引导和双端点互联，核对令牌、代次、API 与通道后创建共享取消的连接 | R:code:crates/pcs-plugin-ipc/src/channel.rs,code:crates/pcs-plugin-ipc/src/platform.rs,code:crates/pcs-plugin-protocol/src/lib.rs | A:Bootstrap,Server,Connection,expires_ms,authenticate,wire | S:两条连接分别完成 Hello，握手帧限512字节，不预读后续载荷。服务端绑定为一次性，启动超时由宿主控制
+platform.rs[IN8S]: F:在 Unix 或 Windows 建立一次性本机通信端点并提供异步接入 | R:code:crates/pcs-plugin-ipc/Cargo.toml,code:crates/pcs-plugin-ipc/src/lib.rs | A:Endpoint,bind,accept,connect | S:Unix 使用0700临时目录。Windows 命名管道限制所有者和首实例、拒绝远端，创建完成后释放安全描述符
+tests.rs[TN7T]: F:验证双端点拒绝错误引导、队列拥塞撤销和畸形帧断连 | R:code:crates/pcs-plugin-ipc/src/lib.rs,code:crates/pcs-plugin-ipc/src/channel.rs | A:malformed_frames_close_both_channels,control_can_revoke_over_saturated_data_and_disconnect,congested_control_fails_closed_without_blocking | S:握手失败时另一侧可能已经连通，须核对后续双通道关闭
+
+===H:/PCS/dev/plugin-kit/crates/pcs-plugin-protocol/===
+Cargo.toml[FV7T]: F:指定协议类型和帧校验包的许可、源码仓与编解码依赖 | R:code:LICENSE,code:crates/pcs-plugin-protocol/src/lib.rs,code:crates/pcs-plugin-protocol/regenerate.py | A:pcs-plugin-protocol,license,prost,prost-derive | S:运行库和派生宏同时固定 0.14.1，避免独立构建时只锁定一侧
+pcs.proto[FN9S]: F:定义 v2 连接封套、能力启用、边界与续租、观察存储、上下文和分级效果消息 | R:code:crates/pcs-plugin-protocol/src/pcs.plugin.v2.rs,code:crates/pcs-plugin-protocol/src/lib.rs,code:generate_wire.py | A:Envelope,Execute,Grant,Project,Report,Usage | S:每帧绑定代次。续期不能替换意图和修订。Generated 与 Executed 都无权声明受信交付。截止时间由接收端一次换算为单调时限
+regenerate.py[XV6T]: F:创建临时 Rust 工程把协议文件再生为可分发的 Prost 源码 | R:code:crates/pcs-plugin-protocol/pcs.proto,code:crates/pcs-plugin-protocol/src/pcs.plugin.v2.rs | A:prost_build,protoc_bin_vendored | S:固定生成器和 protoc 包，所有 bytes 字段映射为 Bytes。只在维护协议时执行
+
+===H:/PCS/dev/plugin-kit/crates/pcs-plugin-protocol/src/===
+lib.rs[LN9S]: F:实现控制和数据方向校验、长度预算、封套编解码及跨语言测试帧 | R:code:crates/pcs-plugin-protocol/src/pcs.plugin.v2.rs,code:crates/pcs-plugin-protocol/pcs.proto,code:crates/pcs-plugin-ipc/src/channel.rs | A:Envelope,Lane,API,CONTROL_LIMIT,DATA_LIMIT,Body | S:先校验代次与重编码长度，再复核单个操作。控制16KiB、数据1MiB，引导完成不再接受 Hello。协议最多16附件，宿主仍可收紧
+pcs.plugin.v2.rs[LN8M]: F:承载生成的 Rust v2 消息结构、单操作体及阶段和证据枚举 | R:code:crates/pcs-plugin-protocol/pcs.proto,code:crates/pcs-plugin-protocol/regenerate.py,code:crates/pcs-plugin-protocol/src/lib.rs | A:Envelope,envelope::Body,Phase,Evidence,ContextView,Report | S:从协议源重新生成。枚举原始整数和可空操作体还需入口判断，字段编号需与其他语言相同
+
+===H:/PCS/dev/plugin-kit/crates/pcs-plugin-sdk/===
+Cargo.toml[FV7T]: F:配置 Rust 插件运行库的许可、来源、协议与通信包路径和异步能力 | R:code:LICENSE,code:crates/pcs-plugin-ipc/Cargo.toml,code:crates/pcs-plugin-protocol/Cargo.toml,code:crates/pcs-plugin-sdk/examples/roundtrip.rs | A:pcs-plugin-sdk,license,dependencies,dev-dependencies | S:仅在开发依赖启用进程和多线程运行特性。插件独立于宿主，清单不依赖外层工作区继承许可
+README.md[SE7T]: F:说明 Rust SDK 入口与独立打包、生命周期、持续控制和跨语言一致性向量 | R:code:crates/pcs-plugin-sdk/src/lib.rs,code:crates/pcs-plugin-sdk/src/session.rs,code:PLUGIN_API.md,code:pcs_plugin.py | A:ActionHandler,Plugin,ActionSession,Runtime | S:打包拒绝硬链接，先复制编译产物。每次受控效果前本地验权，撤销丢弃未消费输出，最后一条报告不保证送达
+
+===H:/PCS/dev/plugin-kit/crates/pcs-plugin-sdk/examples/===
+roundtrip.rs[TP7M]: F:用实际子进程测量观察往返，以及空载与拥塞撤销至停效和本地清空的耗时 | R:code:crates/pcs-plugin-sdk/src/runtime.rs,code:crates/pcs-plugin-sdk/src/session.rs,code:crates/pcs-plugin-ipc/src/lib.rs | A:Probe,Measurements,client,stats,run | S:先预热300次，每进程采样2000次。宿主只回编号，缓冲模拟本地播放，不测模型或设备
+
+===H:/PCS/dev/plugin-kit/crates/pcs-plugin-sdk/src/===
+lib.rs[LE9T]: F:公开 Rust 插件钩子、简化动作接口、运行器、观察存储与会话值 | R:code:crates/pcs-plugin-sdk/src/runtime.rs,code:crates/pcs-plugin-sdk/src/services.rs,code:crates/pcs-plugin-sdk/src/session.rs | A:Plugin,ActionHandler,Runtime,PluginContext,ActionSession,EffectReporter | S:ActionHandler 自动实现 Plugin，默认执行返回不支持。回调必须及时让出异步执行器，激活期只可使用获准的存储
+runtime.rs[RE9M]: F:监管激活、感知、执行和关闭生命周期，协调跨通道竞序、租约定时和取消 | R:code:crates/pcs-plugin-sdk/src/lib.rs,code:crates/pcs-plugin-sdk/src/services.rs,code:crates/pcs-plugin-sdk/src/session.rs,code:crates/pcs-plugin-ipc/src/lib.rs | A:Runtime,run,connect,Driver,dispatch | S:一次至多一个动作。先到撤销须与随后执行同任务。启动前只留最新匹配投影，取消时给执行回调75毫秒清理，停止钩子限750毫秒
+services.rs[LE8M]: F:从激活消息建立插件上下文，授权观察和版本化存储并关联异步请求与回包 | R:code:crates/pcs-plugin-sdk/src/runtime.rs,code:crates/pcs-plugin-sdk/src/session.rs,code:crates/pcs-plugin-protocol/pcs.proto | A:PluginContext,Observation,Observer,Storage,Snapshot,Services | S:观察需已启动。请求赋号和入队保持同一临界区，最多八个待答复，等待限八秒。调用方已取消仍可能收到对应回包
+session.rs[LS9L]: F:维护动作本地执行许可、续租、边界交接、上下文修订和连续效果记录 | R:code:crates/pcs-plugin-sdk/src/runtime.rs,code:crates/pcs-plugin-sdk/src/services.rs,code:crates/pcs-plugin-protocol/pcs.proto | A:ActionSession,Active,EffectReporter,Authority,check,boundary | S:本地检查不发 RPC。提前续期不解除阻塞，边界等待暂停执行，超前投影仅在等授权时暂存。生成与执行水位各自连续，撤销和析构使所有克隆失效
+tests.rs[TE8M]: F:用本地双通道实测 Rust 执行续期、异步投影、早撤销、交接及启动时存储顺序 | R:code:crates/pcs-plugin-sdk/src/session.rs,code:crates/pcs-plugin-sdk/src/runtime.rs,code:crates/pcs-plugin-sdk/src/services.rs | A:Controller,Sensor,handoff_accepts_final_prefix_only_and_drop_cancels_clones | S:交接后只可报告原前缀。断连要让任务克隆一起失效。启动前可读获准存储，观察须等 Start
+
+===H:/PCS/dev/plugin-kit/examples/===
+counter.json[FE6T]: F:声明 Python 计数器、无参读取、版本化存储和首次初始化开关 | R:code:examples/counter.py,code:pcs_plugin.py,code:smoke.py | A:counter,read,announce,state_schema | S:首次通知默认关闭。展示开关不授予观察或存储权
+counter.py[IE6T]: F:用版本快照累计初始化次数并在真实执行读取时返回计数和持久化状态 | R:code:examples/counter.json,code:pcs_sdk.py,code:test_sdk.py | A:Counter,activate,sense,execute | S:只在旧快照修订为零且显式开启时提交观察。没有存储时只计本次初始化
+meter.json[FE7T]: F:声明节拍输入、单拍周期和四拍时长三个离散动作及版本化整数和数值端口 | R:code:examples/meter.py,code:PLUGIN_API.md,code:pcs_plugin.py | A:tempo,period,bar,music.bpm@1,music.beat_ms@1 | S:各端口在不同实例独立授权。接受端只收同型必填 input，不由进程指定对端
+meter.py[IE7T]: F:复核节拍校准范围、将每分钟拍数换算为周期并按四拍计算小节时长 | R:code:examples/meter.json,code:pcs_sdk.py,code:README.md | A:Meter,execute,beat_ms,bar_ms | S:仅支持离散执行。入口拒绝布尔值、超出20至300或本实例校准区间的输入，末端还核对有限性
+pulse.json[FE6T]: F:描述 Node 离线连续控制动作和可选整数步数 | R:code:examples/pulse.mjs,code:test_sdk.py | A:pulse,run,steps | S:无观察和存储能力，参数的步数范围由执行端再次判断
+pulse.mjs[IE7M]: F:演示纯 Node 双通道帧处理、连续模拟节拍、执行边界和撤销 | R:code:examples/pulse.json,code:generate_wire.py,code:crates/pcs-plugin-protocol/pcs.proto,code:test_sdk.py | A:dispatch,execute,resume,tick,finish,connect | S:每十个本地节拍等待边界授权。提前到达的执行等 Start，不能理解的重定向直接结束，不沿用旧指令
+sensor.json[FE5T]: F:声明不提供动作或快照的 Python 观察实例 | R:code:examples/sensor.py,code:pcs_plugin.py | A:sensor,observe | S:仍需授权观察
+sensor.py[IE5T]: F:在感知回调按配置提交一次模拟就绪通知 | R:code:examples/sensor.json,code:pcs_sdk.py | A:Sensor,sense | S:仅在 announce 为布尔真时发送，不等待认知回复
+
+===H:/PCS/dev/plugin-kit/.github/workflows/===
+ci.yml[OV8S]: F:在三种系统校验套件版本、授权、构建与协议实现，由 Linux 复核源码归档和绑定再生，按标签制作发行草稿 | R:code:ci/release.py,code:generate_wire.py,code:crates/pcs-plugin-protocol/regenerate.py,code:test_pack.py,code:test_sdk.py,code:THIRD_PARTY_NOTICES.md | A:verify,draft,pcs-sdk,SHA256SUMS | S:固定 Rust 1.96.0 和动作提交。PR 走只读任务，不保留检出凭据。仅官方仓推送未删除的标签才传递制品，矩阵成功后单独授予草稿任务写权限并复核远端提交
+
+===H:/PCS/dev/plugin-kit/ci/===
+release.py[OV8S]: F:检查三包版本、许可及协议，验证分支与标签，核对依赖来源后按提交生成源码归档和校验清单 | R:code:Cargo.toml,code:Cargo.lock,code:LICENSE,code:THIRD_PARTY_NOTICES.md,code:crates/pcs-plugin-protocol/src/lib.rs,code:crates/pcs-plugin-protocol/pcs.proto,code:.github/workflows/ci.yml | A:check_sdk,check_tag,dependency_table,archive,NOTICES,FILES | S:附注标签须指向已集成的当前提交。拒绝未提交的载荷。打包前须取齐锁定依赖，离线校验来源和许可表。只归档 HEAD 允许列表，复读两份声明核对字节，输出目录必须全新

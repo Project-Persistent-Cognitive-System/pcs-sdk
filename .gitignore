@@ -1,0 +1,8 @@
+/target/
+**/__pycache__/
+*.pcsp
+*.pyc
+*.log
+
+# Only the portable project binding is versioned.
+.codex/config.toml.backup.*

@@ -1,0 +1,18 @@
+[package]
+name = "pcs-plugin-protocol"
+version = "0.1.1-alpha"
+license = "Apache-2.0"
+repository = "https://github.com/Project-Persistent-Cognitive-System/pcs-sdk"
+description = "Wire types and frame validation for the PCS process plugin protocol"
+edition = "2021"
+rust-version = "1.80"
+
+[lints.clippy]
+unwrap_used = "deny"
+await_holding_lock = "deny"
+
+[dependencies]
+bytes = "1"
+prost = "=0.14.1"
+# Keep rust-version stable for plugin builds without the workspace lock.
+prost-derive = "=0.14.1"

@@ -1,0 +1,21 @@
+{
+  "api": 2,
+  "id": "pulse",
+  "version": "2.0.0",
+  "runtime": "node",
+  "observe": false,
+  "state_schema": null,
+  "actions": [
+    {
+      "name": "run",
+      "description": "离线模拟 1 至 10 段本地控制过程，默认 3 段。返回模拟计数，不操作实际设备。",
+      "parameters": {
+        "type": "object",
+        "properties": {"steps": {"type": "integer"}},
+        "required": [],
+        "additionalProperties": false
+      },
+      "continuous": true
+    }
+  ]
+}

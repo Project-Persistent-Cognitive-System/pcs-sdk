@@ -1,0 +1,108 @@
+name: SDK
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'release/**']
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUSTUP_TOOLCHAIN: 1.96.0
+  PYTHONUTF8: '1'
+
+jobs:
+  verify:
+    name: SDK / verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Install toolchain and fetch locked dependencies
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal --component rustfmt,clippy
+          cargo fetch --locked
+      - name: Check branch, SDK versions and contracts
+        run: |
+          args=(--branch="$HEAD_REF")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args=(--tag="$GITHUB_REF_NAME"); fi
+          if [[ "$RUNNER_OS" == Linux ]]; then args+=(--out "$RUNNER_TEMP/kit"); fi
+          python -B ci/release.py "${args[@]}"
+        env:
+          HEAD_REF: ${{ github.head_ref || github.ref_name }}
+      - name: Rust and real local Python / Node transports
+        run: |
+          if [[ "$RUNNER_OS" == macOS ]]; then export TMPDIR=/private/tmp; fi
+          cargo fmt --all --check
+          cargo clippy --offline --locked --workspace --all-targets -- -D warnings -D dead_code -D unused_imports
+          cargo test --offline --locked --workspace --all-targets
+          python -B -m unittest test_pack test_sdk
+      - name: Verify generated Rust, Python and Node bindings
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends protobuf-compiler
+          python -m pip install protobuf==6.33.5
+          python -B generate_wire.py --check
+          python -B crates/pcs-plugin-protocol/regenerate.py
+          git diff --exit-code -- crates/pcs-plugin-protocol/src
+      - name: Validate standalone SDK archive
+        if: runner.os == 'Linux'
+        run: |
+          cd "$RUNNER_TEMP/kit"
+          sha256sum -c SHA256SUMS
+          python -m zipfile -e pcs-sdk-*.zip "$RUNNER_TEMP/extracted"
+          cd "$RUNNER_TEMP/extracted/pcs-sdk"
+          cargo build --offline --locked --workspace
+          python -B pcs_plugin.py pack examples/counter.json examples/counter.py counter.pcsp --sdk
+          python -B pcs_plugin.py inspect counter.pcsp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && github.repository == 'Project-Persistent-Cognitive-System/pcs-sdk'
+        with:
+          name: pcs-sdk
+          path: ${{ runner.temp }}/kit/
+          if-no-files-found: error
+
+  draft:
+    name: SDK / release draft
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && github.repository == 'Project-Persistent-Cognitive-System/pcs-sdk'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: pcs-sdk
+      - name: Create draft for an existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq '.sha')" = "$GITHUB_SHA"
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes \
+            "${flags[@]}" pcs-sdk-*.zip manifest.json SHA256SUMS
