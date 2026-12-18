@@ -17,7 +17,7 @@ BRANCH = re.compile(
 NOTICES = ("LICENSE", "THIRD_PARTY_NOTICES.md")
 # https://www.apache.org/licenses/LICENSE-2.0.txt (unmodified, LF)
 APACHE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
-FILES = (*NOTICES, "Cargo.toml", "Cargo.lock", "crates", "examples", "README.md", "PLUGIN_API.md",
+FILES = (*NOTICES, "Cargo.toml", "Cargo.lock", "crates", "examples", "node", "package.json", "README.md", "PLUGIN_API.md",
          "pcs_plugin.py", "pcs_sdk.py", "pcs_wire.py", "generate_wire.py",
          "test_pack.py", "test_sdk.py", "smoke.py")
 
@@ -36,6 +36,9 @@ def check_sdk():
         raise SystemExit("SDK crate versions must match")
     if any(p.get("license") != "Apache-2.0" for p in packages):
         raise SystemExit("All SDK crates must declare Apache-2.0")
+    node = json.loads((ROOT / "package.json").read_bytes())
+    if node["version"] not in versions or node["license"] != "Apache-2.0":
+        raise SystemExit("Node package must match SDK version and license")
     if hashlib.sha256((ROOT / "LICENSE").read_bytes()).hexdigest() != APACHE_SHA256:
         raise SystemExit("Expected the complete Apache-2.0 license")
     if not (ROOT / "THIRD_PARTY_NOTICES.md").read_text("utf-8").strip():

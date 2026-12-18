@@ -52,7 +52,7 @@ def main():
     args = parser.parse_args()
     table, digest = render(args.protoc)
     for path, prefix, symbol in [(KIT / "pcs_wire.py", "#", "SCHEMA"),
-                                 (KIT / "examples/pulse.mjs", "//", "const SCHEMA")]:
+                                 (KIT / "node/index.mjs", "//", "const SCHEMA")]:
         source = path.read_text(encoding="utf-8")
         start = prefix + " BEGIN GENERATED SCHEMA"
         end = prefix + " END GENERATED SCHEMA"

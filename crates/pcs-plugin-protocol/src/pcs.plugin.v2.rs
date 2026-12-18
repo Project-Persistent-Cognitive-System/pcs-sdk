@@ -8,7 +8,7 @@ pub struct Envelope {
     pub generation: ::prost::alloc::string::String,
     #[prost(
         oneof = "envelope::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20"
     )]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -52,6 +52,8 @@ pub mod envelope {
         Report(super::Report),
         #[prost(message, tag = "19")]
         Usage(super::Usage),
+        #[prost(message, tag = "20")]
+        Port(super::Port),
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -85,6 +87,20 @@ pub struct Activate {
     pub storage: bool,
     #[prost(bytes = "bytes", tag = "9")]
     pub settings_json: ::prost::bytes::Bytes,
+    #[prost(string, repeated, tag = "10")]
+    pub features: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Data lane only. Zero denotes a one-way event. Replies echo the host ID.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct Port {
+    #[prost(string, tag = "1")]
+    pub channel: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub id: u64,
+    #[prost(bytes = "bytes", tag = "3")]
+    pub json: ::prost::bytes::Bytes,
+    #[prost(bytes = "bytes", tag = "4")]
+    pub data: ::prost::bytes::Bytes,
 }
 /// Absolute deadlines in Unix milliseconds are converted once to a capped
 /// monotonic deadline on receipt. Renew never changes revision or intent.

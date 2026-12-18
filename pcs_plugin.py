@@ -18,6 +18,7 @@ import zipfile
 PACKAGE_LIMIT = 16 * 1024 * 1024
 CONFIG_LIMIT = 128 * 1024
 MANIFEST_LIMIT = 32 * 1024
+FEATURES = ("interaction.v1", "endpoint.v1", "media.v1", "native.v1")
 ARENAS = ("public", "group", "private")
 PROJECTIONS = ("style", "mood", "goals", "memories", "decisions")
 IDENT = re.compile(r"[a-z][a-z0-9_-]{0,23}")
@@ -220,11 +221,19 @@ def validate_settings(schema, ui):
     require(seen.keys() == props.keys(), "every setting must appear once")
 
 
+def features(obj):
+    values = obj.get("features", [])
+    require(isinstance(values, list) and all(value in FEATURES for value in values)
+            and len(values) == len(set(values)), "unknown or duplicate feature")
+    return set(values)
+
+
 def validate(manifest):
     require(isinstance(manifest, dict), "expected manifest")
     settings = "settings_schema" in manifest or "ui_schema" in manifest
     fields(manifest, "api id version runtime observe state_schema actions"
            + (" settings_schema ui_schema" if settings else "")
+           + (" features" if "features" in manifest else "")
            + (" usage_unit" if "usage_unit" in manifest else ""))
     if settings:
         validate_settings(manifest["settings_schema"], manifest["ui_schema"])
@@ -237,6 +246,8 @@ def validate(manifest):
             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,39}", manifest["version"]),
             "invalid plugin version")
     require(manifest["runtime"] in ("python", "node", "native"), "unsupported runtime")
+    require("native.v1" not in features(manifest) or manifest["runtime"] == "node",
+            "native.v1 requires the Node runtime")
     schema = manifest["state_schema"]
     require(schema is None or type(schema) is int and 0 < schema < 2**32, "invalid state_schema")
     actions = manifest["actions"]
@@ -288,8 +299,16 @@ def pack(args):
     validate(manifest)
     payload = read(args.entry, PACKAGE_LIMIT)
     require(payload, "empty entry")
-    if args.sdk:
-        require(manifest["runtime"] == "python", "--sdk requires a Python plugin")
+    if args.sdk and manifest["runtime"] == "node":
+        # The entry may already be bundled by the author. Only replace one
+        # explicit ESM import, without resolving third-party code or executing it.
+        pattern = rb"""(?m)^([ \t]*import\s*\{[\w,\s$]+\}\s*from\s*)["']@pcs/plugin-sdk["']([ \t]*;?[ \t]*\r?)$"""
+        sdk = read(Path(__file__).with_name("node") / "index.mjs", PACKAGE_LIMIT)
+        uri = b'"data:text/javascript;base64,' + base64.b64encode(sdk) + b'"'
+        payload, count = re.subn(pattern, lambda m: m[1] + uri + m[2], payload)
+        require(count == 1, "expected a single named import from @pcs/plugin-sdk")
+    elif args.sdk:
+        require(manifest["runtime"] == "python", "--sdk requires a Python or Node plugin")
         sdk = {name: read(Path(__file__).with_name(name), PACKAGE_LIMIT)
                for name in ("pcs_sdk.py", "pcs_wire.py")}
         buffer = BytesIO()
@@ -322,7 +341,13 @@ def package(path, expected=None):
 def check_binding(item):
     require(isinstance(item, dict), "expected instance object")
     fields(item, "id instance sha256 arena observe actions storage interpreter settings revision" +
-           "".join(" " + key for key in ("resources", "projections", "shares", "effects") if key in item))
+           "".join(" " + key for key in ("resources", "projections", "shares", "effects",
+                                         "features", "native_root") if key in item))
+    require(("native.v1" in features(item)) == ("native_root" in item),
+            "native.v1 and --native-root must be granted together")
+    if "native_root" in item:
+        require(isinstance(item["native_root"], str) and Path(item["native_root"]).is_absolute(),
+                "native root must be an absolute path")
     identifier(item["id"])
     identifier(item["instance"])
     digest(item["sha256"])
@@ -355,6 +380,9 @@ def check_binding(item):
 
 def authorize(item, manifest):
     require(item["id"] == manifest["id"], "instance belongs to a different plugin")
+    require(features(item) <= features(manifest), "undeclared feature")
+    if "native_root" in item:
+        check_path(Path(item["native_root"]), directory=True)
     require(not item["observe"] or manifest["observe"], "package cannot observe")
     require(not item["storage"] or manifest["state_schema"] is not None, "missing state schema")
     require(set(item["actions"]) <= {a["name"] for a in manifest["actions"]}, "undeclared action")
@@ -392,7 +420,7 @@ def bindings(path):
 
 
 def summary(item):
-    return {k: v for k, v in item.items() if k not in ("settings", "interpreter")}
+    return {k: v for k, v in item.items() if k not in ("settings", "interpreter", "native_root")}
 
 
 def default_interpreter(runtime):
@@ -483,6 +511,10 @@ def manage(args):
                             observe=args.observe, actions=args.action, storage=args.storage,
                             interpreter=exe, settings=settings, revision=revision,
                             resources=grants("resource"), projections=args.project)
+                if args.feature:
+                    item["features"] = args.feature
+                if args.native_root is not None:
+                    item["native_root"] = args.native_root
                 for option in ("share", "effect"):
                     if values := grants(option):
                         item[option + "s"] = values
@@ -505,7 +537,7 @@ def run(argv=None):
     build.add_argument("manifest", type=Path)
     build.add_argument("entry", type=Path)
     build.add_argument("output", type=Path)
-    build.add_argument("--sdk", action="store_true", help="bundle the Python SDK and generated wire types as a zipapp")
+    build.add_argument("--sdk", action="store_true", help="bundle the Python (zipapp) or Node (ESM) SDK")
     commands.add_parser("inspect", help="read manifest and compute SHA256").add_argument("package", type=Path)
     commands.add_parser("list", help="show packages, desired bindings and last host report")
     for cmd in ("install", "uninstall", "enable", "rollback", "reload", "disable"):
@@ -520,6 +552,9 @@ def run(argv=None):
             op.add_argument("--trust-code", action="store_true", required=True,
                             help="allow code to run with your OS user privileges, without a sandbox")
             op.add_argument("--arena", required=True, choices=ARENAS)
+            op.add_argument("--feature", action="append", default=[], choices=FEATURES,
+                            help="grant a declared optional protocol extension, repeatable")
+            op.add_argument("--native-root", help="trusted local directory for Node native components")
             op.add_argument("--observe", action="store_true", help="grant input submission")
             op.add_argument("--action", action="append", default=[], help="grant one action, repeatable")
             op.add_argument("--resource", action="append", default=[], metavar="ACTION=ID",

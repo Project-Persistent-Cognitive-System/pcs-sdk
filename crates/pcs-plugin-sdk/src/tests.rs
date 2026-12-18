@@ -76,11 +76,18 @@ fn project(id: &str, revision: u64, version: u64) -> Body {
     })
 }
 async fn start(plugin: impl Plugin) -> Result<(Connection, JoinHandle<Result<()>>)> {
+    start_with(plugin, vec![]).await
+}
+async fn start_with(
+    plugin: impl Plugin,
+    features: Vec<String>,
+) -> Result<(Connection, JoinHandle<Result<()>>)> {
     let server = Server::bind("epoch".into())?;
     let job = tokio::spawn(Runtime::connect(plugin, server.bootstrap().clone()));
     let conn = server.accept().await?;
     conn.control
         .send(Body::Activate(wire::Activate {
+            features,
             id: "fixture".into(),
             instance: "fixture".into(),
             actions: vec!["run".into()],
@@ -245,4 +252,47 @@ async fn activation_permits_storage_before_observation_and_receipt_is_only_seque
         job.await??;
         Ok(())
     }).await?
+}
+
+#[tokio::test]
+async fn ports_require_start_and_matching_grant_and_stop_invalidates_clones() -> Result<()> {
+    struct Bridge(mpsc::Sender<Ports>);
+    impl Plugin for Bridge {
+        async fn activate(&self, ctx: PluginContext) -> Result<()> {
+            self.0.try_send(ctx.ports)?;
+            Ok(())
+        }
+    }
+    timeout(Duration::from_secs(5), async {
+        let (sender, mut receiver) = mpsc::channel(1);
+        let (mut host, job) = start_with(Bridge(sender), vec!["media.v1".into()]).await?;
+        assert!(matches!(host.control.recv().await?, Body::Activated(_)));
+        let ports = receiver.recv().await.ok_or("missing ports")?;
+        let mut incoming = ports.subscribe();
+        let frame = Port {
+            channel: "media.v1".into(),
+            id: u64::MAX,
+            json: b"{}".as_slice().into(),
+            data: vec![42; 640].into(),
+        };
+        assert!(ports.enabled("media.v1"));
+        assert!(!ports.enabled("endpoint.v1"));
+        assert!(ports.try_send(frame.clone()).is_err());
+        host.data.send(Body::Port(frame.clone())).await?;
+        assert!(timeout(Duration::from_millis(25), incoming.recv())
+            .await
+            .is_err());
+        host.control.send(Body::Start(Empty {})).await?;
+        assert_eq!(incoming.recv().await?, frame);
+        let mut denied = frame.clone();
+        denied.channel = "endpoint.v1".into();
+        assert!(ports.try_send(denied.clone()).is_err());
+        ports.try_send(frame.clone())?;
+        assert!(matches!(host.data.recv().await?, Body::Port(p) if p == frame));
+        host.data.send(Body::Port(denied)).await?;
+        assert!(job.await?.is_err());
+        assert!(ports.try_send(frame).is_err());
+        Ok(())
+    })
+    .await?
 }

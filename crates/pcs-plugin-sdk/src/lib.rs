@@ -8,9 +8,9 @@ mod session;
 #[cfg(test)]
 mod tests;
 
-pub use pcs_plugin_protocol::{Attachment, ContextView, Evidence, Phase};
+pub use pcs_plugin_protocol::{Attachment, ContextView, Evidence, Phase, Port};
 pub use runtime::Runtime;
-pub use services::{Observation, Observer, PluginContext, Snapshot, Storage};
+pub use services::{Observation, Observer, PluginContext, Ports, Snapshot, Storage};
 pub use session::{ActionSession, Effect, EffectReporter};
 
 use serde_json::Value;

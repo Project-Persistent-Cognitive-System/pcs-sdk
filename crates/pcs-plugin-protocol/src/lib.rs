@@ -34,10 +34,10 @@ impl Lane {
                 Activate(_) | Start(_) | Stop(_) | Revoke(_) | Grant(_)
             ),
             (Self::Control, false) => matches!(body, Activated(_) | Renew(_) | Boundary(_)),
-            (Self::Data, true) => matches!(body, Execute(_) | Project(_) | Reply(_)),
+            (Self::Data, true) => matches!(body, Execute(_) | Project(_) | Reply(_) | Port(_)),
             (Self::Data, false) => matches!(
                 body,
-                Observe(_) | Load(_) | Save(_) | Result(_) | Report(_) | Usage(_)
+                Observe(_) | Load(_) | Save(_) | Result(_) | Report(_) | Usage(_) | Port(_)
             ),
         }
     }
@@ -45,6 +45,17 @@ impl Lane {
 
 #[derive(Clone, Copy, Debug)]
 pub struct InvalidFrame;
+
+impl Port {
+    /// This checks shape only. Both endpoints must check the negotiated grant.
+    pub fn valid(&self) -> bool {
+        matches!(
+            self.channel.as_str(),
+            "interaction.v1" | "endpoint.v1" | "media.v1"
+        ) && !self.json.is_empty()
+            && self.json.len() <= 64 * 1024
+    }
+}
 
 impl Envelope {
     pub fn wrap(generation: &str, body: Body) -> Self {
@@ -85,6 +96,7 @@ impl Envelope {
         }
         let body = frame.body.ok_or(InvalidFrame)?;
         match &body {
+            Body::Port(p) if !p.valid() => Err(InvalidFrame),
             Body::Observe(o) if o.attachments.len() > 16 => Err(InvalidFrame),
             Body::Grant(g)
                 if !matches!(g.phase(), Phase::Running | Phase::Blocked | Phase::Yielding) =>
@@ -124,7 +136,7 @@ mod tests {
     #[test]
     fn no_arbitrary_methods_or_smuggled_authority() {
         for payload in [
-            b"\x0a\x01a\xa2\x01\x0eexecutive.plan".as_slice(), // unknown field 20
+            b"\x0a\x01a\xaa\x01\x0eexecutive.plan".as_slice(), // unknown field 21
             b"\x0a\x01a\x62\x00\xa2\x01\x0cllm.complete",
             b"\x0a\x01a\x62\x02\x30\x01", // Observe with an extra authority flag
             b"\x0a\x01a\x22\x00\x2a\x00", // multiple oneof tags

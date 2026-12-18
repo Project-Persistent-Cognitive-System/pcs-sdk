@@ -5,12 +5,13 @@ Only non-packed fields present in pcs.proto are accepted, without any reflection
 on untrusted input. SDK authors do not need the protobuf compiler or runtime.
 """
 
-# BEGIN GENERATED SCHEMA 1f5cc1bf28df323532482971aea129e5289cc4bcc966b67ee136d91684658c4e
+# BEGIN GENERATED SCHEMA 8597a7fbd943dbfc256f189018112c7fee9e3020d4eea786d6b4d20fd79cf493
 SCHEMA = {
-    "Envelope": [[1,"generation","str"],[2,"hello","Hello"],[3,"activate","Activate"],[4,"activated","Empty"],[5,"start","Empty"],[6,"stop","Empty"],[7,"grant","Grant"],[8,"boundary","Boundary"],[9,"revoke","Revoke"],[10,"renew","Renew"],[11,"execute","Execute"],[12,"observe","Observe"],[13,"load","Load"],[14,"save","Save"],[15,"reply","Reply"],[16,"result","Outcome"],[17,"project","Project"],[18,"report","Report"],[19,"usage","Usage"]],
+    "Envelope": [[1,"generation","str"],[2,"hello","Hello"],[3,"activate","Activate"],[4,"activated","Empty"],[5,"start","Empty"],[6,"stop","Empty"],[7,"grant","Grant"],[8,"boundary","Boundary"],[9,"revoke","Revoke"],[10,"renew","Renew"],[11,"execute","Execute"],[12,"observe","Observe"],[13,"load","Load"],[14,"save","Save"],[15,"reply","Reply"],[16,"result","Outcome"],[17,"project","Project"],[18,"report","Report"],[19,"usage","Usage"],[20,"port","Port"]],
     "Empty": [],
     "Hello": [[1,"api","u32"],[2,"token","str"],[3,"control","bool"]],
-    "Activate": [[1,"id","str"],[2,"instance","str"],[3,"version","str"],[4,"arena","str"],[5,"offline","bool"],[6,"observe","bool"],[7,"actions","*str"],[8,"storage","bool"],[9,"settings_json","bytes"]],
+    "Activate": [[1,"id","str"],[2,"instance","str"],[3,"version","str"],[4,"arena","str"],[5,"offline","bool"],[6,"observe","bool"],[7,"actions","*str"],[8,"storage","bool"],[9,"settings_json","bytes"],[10,"features","*str"]],
+    "Port": [[1,"channel","str"],[2,"id","u64"],[3,"json","bytes"],[4,"data","bytes"]],
     "Grant": [[1,"task","str"],[2,"revision","u64"],[3,"expires_ms","u64"],[4,"instruction","str"],[5,"phase","u32"],[6,"renewal","bool"]],
     "Boundary": [[1,"task","str"],[2,"revision","u64"],[3,"committed","u64"],[4,"blocked","bool"]],
     "Revoke": [[1,"task","str"]],
