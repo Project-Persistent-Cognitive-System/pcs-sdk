@@ -47,20 +47,21 @@ class Peer:
         self.case.addCleanup(server.close)
         return path
 
-    async def launch(self, source=None):
+    async def launch(self, source=None, *, allowed=()):
         python = self.name != "pulse"
         ext = ".py" if python else ".mjs"
         entry = EXAMPLES / (self.name + ext)
         if source:
-            entry = self.root / "test.py"
+            entry = self.root / ("test" + ext)
             entry.write_text(source, encoding="utf-8")
         package = self.root / "example.pcsp"
         pcs_plugin.run(["pack", str(EXAMPLES / (self.name + ".json")), str(entry), str(package)]
-                       + (["--sdk"] if python else []))
+                       + ["--sdk"])
         payload = self.root / ("入口" + ext)
         payload.write_bytes(base64.b64decode(json.loads(package.read_bytes())["payload"]))
         exe = ([sys.executable, "-I", "-B", "-u", "-X", "utf8"] if python else
                [shutil.which("node"), "--permission", "--disable-warning=ExperimentalWarning", "--allow-net", f"--allow-fs-read={payload}"])
+        exe.extend(f"--allow-fs-read={path}" for path in allowed)
         self.connected = {lane: Connection() for lane in ("control", "data")}
         info = {"token": self.token, "generation": self.generation}
         for lane in self.connected:
@@ -85,7 +86,7 @@ class Peer:
         await self.child.wait()
 
     def send(self, op, *, lane=None, **fields):
-        lane = lane or ("data" if op in ("execute", "reply", "project") else "control")
+        lane = lane or ("data" if op in ("execute", "reply", "project", "port") else "control")
         self.streams[lane][1].write(wire.frame(wire.DATA_MAX, self.generation, op, **fields))
 
     async def receive(self, lane):
@@ -351,6 +352,120 @@ Probe().run()
         await peer.outcome(task, True, "latest", revision=1)
         await peer.close()
 
+    async def test_node_snapshot_projection_renewal_and_handoff(self):
+        peer = await Peer(self, "pulse").launch("""
+import { serve } from "@pcs/plugin-sdk";
+await serve({
+  async activate(ctx) {
+    const { revision, value } = await ctx.storage.load();
+    await ctx.storage.compareExchange(revision, value + 1);
+  },
+  async execute(session) {
+    const { ctx, task } = session;
+    await ctx.observe("input", [{ mime: "image/png", data: Buffer.from("xyz") }]);
+    const view = await session.changed(1);
+    await session.observe(view.style, true);
+    session.report({ start: 0, end: 8, text: "draft", evidence: "generated" });
+    session.usage(5);
+    if (await session.boundary(8) !== "blocked") throw Error("missing block");
+    try { session.check(); return "wrongly active"; } catch {}
+    if (await session.boundary(8, true) !== "yielding") throw Error("missing handoff");
+    try { session.report({ start: 0, end: 9, text: "bad", evidence: "executed" }); return "overrun"; } catch {}
+    session.report({ start: 0, end: 8, text: "prefix", evidence: "executed" });
+    return { task, instruction: session.instruction, revision: session.revision };
+  }
+});
+""")
+        peer.hello(storage=True, observe=True)
+        await peer.expect("load", id=1)
+        peer.reply(1, {"revision": 4, "value": 10})
+        await peer.expect("save", id=2, expected=4, value_json=b"11")
+        peer.reply(2, {"revision": 5, "value": 11})
+        await peer.expect("activated")
+        peer.send("start")
+        task = peer.execute(True, ttl=900, context={"version": 1, "style": "first"})
+        await peer.expect("observe", id=3, content="input", attachments=[{"mime": "image/png", "data": b"xyz"}])
+        peer.reply(3, 22)
+        await peer.expect("renew", task=task, revision=1)
+        peer.grant(task, renewal=True)
+        peer.send("project", task=task, revision=1, context={"version": 2, "style": "second"})
+        await peer.expect("observe", id=4, content="second", task=task, uncertainty=True)
+        peer.reply(4, 23)
+        await peer.expect("report", task=task, revision=1, seq=1, start=0, end=8, text="draft", evidence=1)
+        await peer.expect("usage", task=task, units=5)
+        await peer.expect("boundary", task=task, revision=1, committed=8)
+        peer.grant(task, phase=2)
+        await peer.expect("boundary", task=task, revision=1, committed=8, blocked=True)
+        peer.grant(task, revision=2, phase=3, instruction="handoff")
+        await peer.expect("report", task=task, revision=2, seq=2, start=0, end=8, text="prefix", evidence=2)
+        await peer.outcome(task, True, {"task": task, "instruction": "handoff", "revision": 2}, revision=2)
+        await peer.close()
+
+    async def test_node_port_grants_uint64_and_bidirectional_pcm(self):
+        source = """
+import {serve} from '@pcs/plugin-sdk';
+await serve({
+  activate(ctx) {
+    if (ctx.native) throw Error("ambient extension access");
+    try { ctx.ports.send("media.v1", {}); } catch { return; }
+    throw Error("send before start");
+  },
+  port(ctx, {channel, id, json, data}) {
+    try { ctx.ports.send("endpoint.v1", {}); return; } catch {}
+    if (id) return {json: {echo: String(id)}, data};
+    ctx.ports.send(channel, json, data);
+    ctx.ports.send(channel, {consumed: json.seq});
+  }
+});
+"""
+        peer = await Peer(self, "pulse").launch(source)
+        peer.hello(features=["interaction.v1", "media.v1"])
+        await peer.expect("activated")
+        key = 2**64 - 1
+        peer.send("port", id=key, channel="interaction.v1", json=b"{}", data=b"\x00\xfe")
+        await asyncio.sleep(0.03)
+        peer.send("start")
+        await peer.expect("port", id=key, channel="interaction.v1",
+                          json=pcs_plugin.encode({"echo": str(key)}), data=b"\x00\xfe")
+        pcm = bytes(range(128)) * 5  # 20 ms of 16 kHz mono PCM16
+        for i in range(50):
+            frame = dict(channel="media.v1", json=pcs_plugin.encode({"seq": i}), data=pcm)
+            peer.send("port", **frame)
+            await peer.expect("port", **frame)
+            await peer.expect("port", channel="media.v1", json=pcs_plugin.encode({"consumed": i}))
+        await peer.close()
+        for channel, lane in [("media.v1", "control"), ("endpoint.v1", "data"), ("native.v1", "data")]:
+            peer = await Peer(self, "pulse").launch(source)
+            await peer.start(features=["media.v1"])
+            peer.send("port", channel=channel, json=b"{}", lane=lane)
+            await peer.close(1)
+
+    async def test_node_native_root_requires_explicit_grant_and_contained_paths(self):
+        peer = Peer(self, "pulse")
+        runtime, private = peer.root / "runtime", peer.root / "private"
+        runtime.mkdir()
+        private.mkdir()
+        (runtime / "probe.txt").write_bytes(b"marker")
+        env = {"PCS_NATIVE_ROOT": str(runtime), "PCS_PRIVATE_ROOT": str(private)}
+        with patch.dict(os.environ, env):
+            await peer.launch("""
+import { serve } from "@pcs/plugin-sdk";
+await serve({
+  execute({ctx}) {
+    const native = ctx.native;
+    if (!native.resolve("probe.txt").endsWith("probe.txt")) throw Error();
+    for (const file of ["../private", "./probe.txt", native.root, "missing"]) {
+      try { native.resolve(file); return false; } catch {}
+    }
+    try { native.load("probe.txt"); return false; } catch {}
+    return true;
+  }
+});
+""", allowed=(runtime, private))
+        await peer.start(features=["native.v1"])
+        await peer.outcome(peer.execute(), True, True)
+        await peer.close()
+
     async def test_node_pulse_boundaries_stop_and_cancel(self):
         peer = await Peer(self, "pulse").launch()
         await peer.start()
@@ -367,7 +482,9 @@ Probe().run()
                     peer.send("revoke", task=task)
                 else:
                     peer.grant(task, revision=2, phase=3)
-            await peer.outcome(task, False, revision=1)
+            # A Yielding grant still changes the revision before the callback
+            # decides whether it can handle that instruction.
+            await peer.outcome(task, False, revision=2 if mode == "yielding" else 1)
         peer.execute(True)
         await peer.close()
 

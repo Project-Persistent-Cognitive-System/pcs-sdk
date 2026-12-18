@@ -76,6 +76,9 @@ jobs:
           cargo build --offline --locked --workspace
           python -B pcs_plugin.py pack examples/counter.json examples/counter.py counter.pcsp --sdk
           python -B pcs_plugin.py inspect counter.pcsp
+          python -B pcs_plugin.py pack examples/pulse.json examples/pulse.mjs pulse.pcsp --sdk
+          python -B pcs_plugin.py inspect pulse.pcsp
+          node --input-type=module -e 'import { serve } from "@pcs/plugin-sdk"; if (typeof serve !== "function") process.exit(1)'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: runner.os == 'Linux' && github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted && github.repository == 'Project-Persistent-Cognitive-System/pcs-sdk'
         with:

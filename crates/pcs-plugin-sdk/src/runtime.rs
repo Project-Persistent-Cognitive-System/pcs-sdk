@@ -41,7 +41,8 @@ impl Runtime {
         let services = Services::new(conn.data.sender());
         let ctx = services.context(generation, init)?;
         let plugin = Arc::new(plugin);
-        let result = dispatch(plugin.clone(), conn, ctx, services).await;
+        let result = dispatch(plugin.clone(), conn, ctx, services.clone()).await;
+        services.started.store(false, Ordering::Release);
         let shutdown = timeout(Duration::from_millis(750), plugin.stop()).await;
         result?;
         shutdown?
@@ -160,6 +161,7 @@ async fn dispatch<P: Plugin>(
     let mut activated = false;
     let mut started = false;
     let mut early: Option<wire::Execute> = None;
+    let mut early_ports = Vec::new();
     loop {
         let timer = driver.active.as_ref().and_then(Active::next_timer);
         tokio::select! {biased;
@@ -168,6 +170,7 @@ async fn dispatch<P: Plugin>(
                 Body::Start(_) if activated && !started=>{
                     started=true;
                     services.started.store(true,Ordering::Release);
+                    for port in early_ports.drain(..) {driver.ctx.ports.accept(port)?}
                     let p=plugin.clone();
                     let ctx=driver.ctx.clone();
                     jobs.spawn(async move{Done::Sensor(p.sense(ctx).await)});
@@ -203,6 +206,8 @@ async fn dispatch<P: Plugin>(
             },
             data=conn.data.recv()=>match data? {
                 Body::Reply(reply)=>services.reply(reply)?,
+                Body::Port(port) if started=>driver.ctx.ports.accept(port)?,
+                Body::Port(port) if activated && early_ports.len()<16=>early_ports.push(port),
                 Body::Execute(req) if started=>driver.execute(req,plugin.clone(),&mut jobs)?,
                 Body::Execute(req) if activated && early.is_none()=>early=Some(req),
                 // A first snapshot may follow Execute before Start reaches

@@ -101,6 +101,37 @@ class Distribution(unittest.TestCase):
         self.assertEqual([x["sha256"] for x in self.cli("list")["installed"]], [v2])
         self.assertEqual(self.cli("list")["desired"], [])
 
+    def test_optional_features_require_declaration_pairing_and_fresh_grants(self):
+        for values in [["native.v1"], ["media.v1", "media.v1"], ["unknown"], {}, "media.v1"]:
+            with self.assertRaises(ValueError):
+                kit.validate(manifest(features=values))
+        self.entry.write_text('import { serve } from "@pcs/plugin-sdk";\nawait serve({});\n', encoding="utf-8")
+        options = dict(runtime="node", sdk=True, features=["media.v1", "native.v1"])
+        key = self.install(**options)
+        self.assertEqual(self.build("copy", **options)[1], key)
+        grant = ("--observe", "--interpreter", str(Path(sys.executable).resolve()))
+        self.grant(key, *grant)
+        self.assertNotIn("features", kit.parse(self.desired.read_bytes())["enabled"][0])
+        before = self.desired.read_bytes()
+        for flags in [("--feature", "native.v1"), ("--native-root", self.root),
+                      ("--feature", "native.v1", "--native-root", "."),
+                      ("--feature", "native.v1", "--native-root", self.entry),
+                      ("--feature", "endpoint.v1"), ("--feature", "media.v1", "--feature", "media.v1")]:
+            with self.assertRaises(ValueError):
+                self.grant(key, *grant, *flags)
+            self.assertEqual(before, self.desired.read_bytes())
+        result = self.grant(key, *grant, "--feature", "native.v1", "--native-root", self.root,
+                            "--feature", "media.v1")
+        self.assertNotIn("native_root", result["desired"])
+        self.cli("reload", "desk")
+        active = kit.parse(self.desired.read_bytes())["enabled"][0]
+        self.assertEqual(active["features"], ["native.v1", "media.v1"])
+        self.assertEqual(active["native_root"], str(self.root))
+        self.grant(key, *grant)
+        active = kit.parse(self.desired.read_bytes())["enabled"][0]
+        self.assertNotIn("native_root", active)
+        self.assertNotIn("features", active)
+
     def test_digest_recomputed_before_install_and_activation(self):
         path, key = self.build()
         self.assertEqual(key, self.build("copy")[1])

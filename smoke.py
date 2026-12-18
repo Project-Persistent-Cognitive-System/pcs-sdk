@@ -402,7 +402,7 @@ def exercise(app, binary, voice=None):
     invalid, probe = raw_probe(app.root, "wrong_api")
     with app.running(binary):
         counter = app.package("counter", EXAMPLES / "counter.py", "--sdk")
-        pulse = app.package("pulse", EXAMPLES / "pulse.mjs")
+        pulse = app.package("pulse", EXAMPLES / "pulse.mjs", "--sdk")
         broken = app.package("counter", invalid, "--sdk")
         check(not app.desired.exists() and not app.children() and not probe.exists()
               and not list(app.root.rglob("*.plugins.sqlite3")), "installation started plugin code")
