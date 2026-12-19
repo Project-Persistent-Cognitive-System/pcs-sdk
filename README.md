@@ -139,7 +139,7 @@ await serve({
 
 | 场景 | 操作 |
 |---|---|
-| 权限调整 | 重新执行 `enable INSTANCE` 或 `rollback INSTANCE`。必填 `--sha256`、`--arena` 和 `--trust-code`，场域从 `public`、`group`、`private` 中选一个。至少给 `--observe` 或一项 `--action NAME`，多项动作重复给出。仅可授予清单声明的能力。 |
+| 权限调整 | 重新执行 `enable INSTANCE` 或 `rollback INSTANCE`。必填 `--sha256`、`--arena` 和 `--trust-code`，场域从 `public`、`group`、`private` 中选一个。可用 `--observe` 或一项以上 `--action NAME`，也可用 `--feature interaction.v1` [仅授权账号交互](PLUGIN_API.md#仅授权账号交互)。仅可授予清单声明的能力。 |
 | 资源与投影 | 清单动作声明了 `resource` 时，启用该动作必须同时给出 `--resource ACTION=ID`。授予持续动作后可逐项加 `--project style`、`--project mood`、`--project goals`、`--project memories`、`--project decisions`，默认均不授予。启用与回退都要完整重授。 |
 | 运行时与配置 | `--interpreter` 指向可信解释器绝对路径。默认 Python 使用当前解释器，Node 查找 PATH 中的绝对目录，原生程序省略此项。Node 的 `--allow-net` 用于连接本地管道，同时允许联网。`--settings` 指向无 BOM 的 UTF-8 JSON 对象文件，紧凑编码最多 8 KiB，省略即空对象。请勿存密钥。 |
 | 文件拒绝或摘要不符 | 使用已存在的配置目录，检查路径中是否有 `..`、重定向、链接或保留设备名。整包最多 16 MiB。不要原地编辑已安装包，重新取得可信版本。宿主加载时校验摘要，不持续扫描包内容。 |

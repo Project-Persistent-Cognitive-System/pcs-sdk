@@ -401,6 +401,40 @@ await serve({
         await peer.outcome(task, True, {"task": task, "instruction": "handoff", "revision": 2}, revision=2)
         await peer.close()
 
+    async def test_node_management_needs_no_sensor_and_cancel_can_overtake_poll(self):
+        source = """
+import {serve} from '@pcs/plugin-sdk';
+let release;
+await serve({
+  sense() { throw Error("unexpected sensor activation"); },
+  async port(ctx, {json}) {
+    if (ctx.canObserve || ctx.actions.length || !ctx.ports.enabled("interaction.v1"))
+      throw Error("incorrect permissions");
+    if (json.op === "login") {
+      try { await ctx.observe("forbidden"); return; } catch {}
+      try { ctx.ports.send("endpoint.v1", {}); return; } catch {}
+      return {json: {state: "waiting"}, data: new Uint8Array([1,2,3])};
+    }
+    if (json.op === "poll") await new Promise(resolve => { release = resolve; });
+    if (json.op === "cancel") release();
+    return {json: {state: "cancelled"}};
+  }
+});
+"""
+        peer = await Peer(self, "pulse").launch(source)
+        await peer.start(features=["interaction.v1"], actions=[], observe=False)
+        channel = "interaction.v1"
+        peer.send("port", id=1, channel=channel, json=b'{"op":"login"}')
+        await peer.expect("port", id=1, channel=channel, json=b'{"state":"waiting"}', data=b"\x01\x02\x03")
+        peer.send("port", id=2, channel=channel, json=b'{"op":"poll"}')
+        peer.send("port", id=3, channel=channel, json=b'{"op":"cancel"}')
+        replies = [wire.decode(peer.generation, await peer.receive("data")) for _ in range(2)]
+        self.assertCountEqual([r[1]["id"] for r in replies], [2, 3])
+        for op, fields in replies:
+            self.assertEqual((op, fields["channel"], fields["json"], fields["data"]),
+                             ("port", channel, b'{"state":"cancelled"}', b""))
+        await peer.close()
+
     async def test_node_port_grants_uint64_and_bidirectional_pcm(self):
         source = """
 import {serve} from '@pcs/plugin-sdk';

@@ -228,6 +228,11 @@ def features(obj):
     return set(values)
 
 
+def interaction_only(ports):
+    # Native access is a separate opt-in, never an entry point by itself.
+    return ports in ({"interaction.v1"}, {"interaction.v1", "native.v1"})
+
+
 def validate(manifest):
     require(isinstance(manifest, dict), "expected manifest")
     settings = "settings_schema" in manifest or "ui_schema" in manifest
@@ -246,13 +251,15 @@ def validate(manifest):
             and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+_-]{0,39}", manifest["version"]),
             "invalid plugin version")
     require(manifest["runtime"] in ("python", "node", "native"), "unsupported runtime")
-    require("native.v1" not in features(manifest) or manifest["runtime"] == "node",
+    declared = features(manifest)
+    require("native.v1" not in declared or manifest["runtime"] == "node",
             "native.v1 requires the Node runtime")
     schema = manifest["state_schema"]
     require(schema is None or type(schema) is int and 0 < schema < 2**32, "invalid state_schema")
     actions = manifest["actions"]
     require(type(manifest["observe"]) is bool and isinstance(actions, list) and len(actions) <= 8
-            and (manifest["observe"] or actions), "expected observe or up to eight actions")
+            and (manifest["observe"] or actions or interaction_only(declared)),
+            "expected observation, up to eight actions or management-only interaction.v1")
     for action in actions:
         require(isinstance(action, dict), "expected action object")
         fields(action, "name description parameters continuous" +
@@ -343,7 +350,8 @@ def check_binding(item):
     fields(item, "id instance sha256 arena observe actions storage interpreter settings revision" +
            "".join(" " + key for key in ("resources", "projections", "shares", "effects",
                                          "features", "native_root") if key in item))
-    require(("native.v1" in features(item)) == ("native_root" in item),
+    granted = features(item)
+    require(("native.v1" in granted) == ("native_root" in item),
             "native.v1 and --native-root must be granted together")
     if "native_root" in item:
         require(isinstance(item["native_root"], str) and Path(item["native_root"]).is_absolute(),
@@ -354,7 +362,8 @@ def check_binding(item):
     require(item["arena"] in ARENAS and type(item["observe"]) is bool
             and type(item["storage"]) is bool, "invalid grants")
     actions = names(item["actions"])
-    require(len(actions) <= 8 and (actions or item["observe"]), "grant --observe or --action NAME")
+    require(len(actions) <= 8 and (actions or item["observe"] or interaction_only(granted)),
+            "grant --observe, --action NAME or management-only --feature interaction.v1")
     resources = item.get("resources", {})
     require(isinstance(resources, dict) and resources.keys() <= actions,
             "resources must be bound to granted actions")

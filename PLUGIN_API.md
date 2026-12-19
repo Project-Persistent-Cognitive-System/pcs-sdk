@@ -13,6 +13,12 @@
 - Rust 在 `activate` 时用 `ctx.ports.subscribe()` 获取有界广播接收器，启动后 `recv().await` 获取 `Port`，以 `try_send` 回传。订阅者落后必须丢弃不完整状态。Node 处理器 `port(ctx,{ channel,id,json,data })` 中 id 为 bigint，data 为 Uint8Array。对非零 id 返回 `{ json, data? }`，由 SDK 写入响应编号。最多并发处理 32 帧且总载荷不超过 2 MiB，超限断开。对时序敏感的业务请在插件内串行化或按会话编号检查。发送背压由调用者处理。入队成功不代表设备已消费。
 - `native.v1` 只支持 Node，不能作为 channel。必须同时提供 `--native-root 本机绝对目录`。宿主按实例提供互不包含的 `PCS_NATIVE_ROOT` 与 `PCS_PRIVATE_ROOT`。前者放受信任的本机组件，后者保存实例私有运行数据。Node 使用 `ctx.native.resolve(relativeFile)` 查找目录内普通文件，`ctx.native.load(relativeAddon)` 加载 .node。拒绝绝对路径、穿越和符号链接。管理器和 SDK 不会下载组件，也不证明其签名、ABI 或兼容性。原生代码获得进程级权限，只对经过独立验证的组件授予此权限。禁止把可写数据目录作为组件搜索路径。
 
+### 仅授权账号交互
+
+在支持此模式的管理器和宿主上，清单或实例可使用 `observe: false`、`actions: []` 和 `features: ["interaction.v1"]`。已有多功能插件也可仅授权 `--feature interaction.v1`。该模式允许 Node 另行声明和授予 `native.v1`，不可增加 `endpoint.v1` 或 `media.v1`。存储仍须独立声明和授权。旧管理器与宿主会拒绝此组合，IPC 消息格式不变。
+
+Node 的 `activate` 初始化实例，`Start` 后 `port` 可接收管理请求。无感知授权时不调用 Node 的 `sense`。远程扫码时，插件经 `interaction.v1` 应答返回图片字节，展示由宿主控制台负责。SDK 不缓存图片。若来源只提供一次图片，插件须按代次和会话限时保存在内存，扫描、换码、过期、取消或停止后清除。轮询不可阻塞取消，迟到结果不得恢复旧图或旧会话。交互状态、图片格式和资源上限由对接宿主规定。
+
 ## 开发入口
 
 Rust 插件单独建 Cargo 工作区。测试包提供 `plugin-kit/rust/pcs-plugin-{sdk,ipc,protocol}`，SDK 源码树中对应 `crates/` 下的三个目录。只依赖 `pcs-plugin-sdk`，保留相邻 IPC 与协议目录供 Cargo 解析。Rust 类型和 Python、Node 的消息表已生成。插件开发无需安装 protoc，无需链接 PCS 内核。
@@ -209,7 +215,7 @@ python -B $cli --config $cfg list
 ## 分发、隔离和恢复
 
 - `.pcsp` 为 UTF-8 JSON，仅含 `manifest` 和单文件标准 Base64 `payload`。支持 `native`、`python`、`node`。管理器 `pack --sdk` 把 Python 入口、`pcs_sdk.py` 和 `pcs_wire.py` 打进 zipapp。Node 可用同一选项把具名 SDK 导入替换为内联模块，详情见 [Node SDK](README.md#node-sdk)。宿主不执行安装脚本。
-- `api` 固定整数 2。包版本为 1 至 40 位 ASCII 字母数字及 `.+_-`，以字母数字开头。短标识为小写 ASCII 字母开头的 1 至 24 位小写字母、数字、下划线或连字符，排除设备名。每包声明观察能力或至少一个动作，最多八个动作。描述为 1 至 240 字节可打印文本。参数为平坦对象，属性最多 16 个，支持 string、boolean、integer、number。`required` 是属性名子集，`additionalProperties` 必须为 false。
+- `api` 固定整数 2。包版本为 1 至 40 位 ASCII 字母数字及 `.+_-`，以字母数字开头。短标识为小写 ASCII 字母开头的 1 至 24 位小写字母、数字、下划线或连字符，排除设备名。每包声明观察能力、至少一个动作或[仅授权账号交互](#仅授权账号交互)，最多八个动作。描述为 1 至 240 字节可打印文本。参数为平坦对象，属性最多 16 个，支持 string、boolean、integer、number。`required` 是属性名子集，`additionalProperties` 必须为 false。
 - 整包上限 16 MiB，清单 32 KiB，期望配置 128 KiB，单实例设置 8 KiB，最多 32 个实例。`extensions.json` 顶层为 `{"version":2,"enabled":[...]}`。每项含 `id, instance, sha256, arena, actions, observe, storage, interpreter, settings, revision`，可附 `resources` 映射及 `projections` 类别数组。配置修订与动作修订相互独立。
 - `install` 只保存摘要固定的包。`enable` 显式授权单场域实例。`list` 对照期望态与 `extensions.status.json` 的进程号、状态、代次、错误码。重载或换包先撤下旧目录并回收进程，重新校验摘要、授权和握手。失败后不重放动作。单实例故障隔离，整份配置无效时撤下全部进程扩展。`rollback` 需要另一个已安装的 v2 摘要和全部授权。详见[操作指南](README.md)。
 - `state_schema` 为正 u32 且授予 `--storage` 时，`ctx.storage.load()` 与 `compare_exchange(expected, value)` 操作 `ext.<插件>.<实例>.<场域>` 的私有快照。单份不超过 256 KiB，初始修订 0，清空也递增。冲突后重读，换代或卸载保留，结构不兼容时拒载。快照不提供对话密级或加密保证，请勿保存凭据、原始媒体和敏感记忆。

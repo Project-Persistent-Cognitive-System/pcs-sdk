@@ -132,6 +132,39 @@ class Distribution(unittest.TestCase):
         self.assertNotIn("native_root", active)
         self.assertNotIn("features", active)
 
+    def test_interaction_only_grant_is_explicit_and_cannot_enable_communication(self):
+        self.entry.write_text('import { serve } from "@pcs/plugin-sdk";\nawait serve({});\n', encoding="utf-8")
+        simple = dict(runtime="node", actions=[], observe=False, state_schema=None)
+        interaction = ["interaction.v1"]
+        for extra in (["native.v1"], ["endpoint.v1"], ["media.v1"],
+                      interaction + ["endpoint.v1"], interaction + ["native.v1", "media.v1"]):
+            with self.subTest(features=extra), self.assertRaises(ValueError):
+                kit.validate(manifest(**simple, features=extra))
+        key = self.install(**simple, features=interaction, sdk=True)
+        grant = ("--feature", "interaction.v1", "--interpreter", str(Path(sys.executable).resolve()))
+        native = ("--feature", "native.v1", "--native-root", self.root)
+        for flags in [(), (*grant, "--observe"), (*grant, "--storage"), (*grant, *native)]:
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                self.grant(key, *flags)
+        self.assertFalse(self.desired.exists())
+        self.grant(key, *grant)
+        item = self.cli("reload", "desk")["desired"]
+        self.assertEqual((item["observe"], item["actions"], item["features"]), (False, [], interaction))
+        full = self.install("full", runtime="node", sdk=True, observe=True, actions=[],
+                            features=interaction + ["endpoint.v1", "media.v1", "native.v1"])
+        self.grant(full, *grant, *native)
+        active = kit.parse(self.desired.read_bytes())["enabled"][0]
+        self.assertEqual(active["features"], interaction + ["native.v1"])
+        self.assertFalse(active["observe"])
+        before = self.desired.read_bytes()
+        for flags in (native, (*grant, "--feature", "endpoint.v1"),
+                      (*grant, *native, "--feature", "media.v1")):
+            with self.subTest(flags=flags), self.assertRaises(ValueError):
+                self.grant(full, *flags)
+            self.assertEqual(self.desired.read_bytes(), before)
+        self.grant(key, *grant, op="rollback")
+        self.assertNotIn("native_root", kit.parse(self.desired.read_bytes())["enabled"][0])
+
     def test_digest_recomputed_before_install_and_activation(self):
         path, key = self.build()
         self.assertEqual(key, self.build("copy")[1])
