@@ -70,14 +70,14 @@ python -B $cli --config $cfg list
 
 ```powershell
 $pulse = Join-Path $work "pulse.pcsp"
-python -B $cli pack "$kit\examples\pulse.json" "$kit\examples\pulse.mjs" $pulse
+python -B $cli pack "$kit\examples\pulse.json" "$kit\examples\pulse.mjs" $pulse --sdk
 $pulseHash = (Get-FileHash -Algorithm SHA256 $pulse).Hash.ToLowerInvariant()
 python -B $cli --config $cfg install $pulse --sha256 $pulseHash
 python -B $cli --config $cfg enable simulator --sha256 $pulseHash --arena public --action run --trust-code
 python -B $cli --config $cfg list
 ```
 
-[`pulse.mjs`](examples/pulse.mjs) 直接实现进程协议，清单见 [`pulse.json`](examples/pulse.json)。应能同时看到两个活跃实例。若 PCS 选择持续动作 `run`，它在本地模拟每段十步，每段结束后等待新的授权。参数示例为 `{"steps":3}`，可选 1 至 10 段。它不会连接真实设备。加载成功只验证可用性，离线模型不保证选择示例动作。
+[`pulse.mjs`](examples/pulse.mjs) 使用 Node SDK，清单见 [`pulse.json`](examples/pulse.json)。应能同时看到两个活跃实例。若 PCS 选择持续动作 `run`，它在本地模拟每段十步，每段结束后等待新的授权。参数示例为 `{"steps":3}`，可选 1 至 10 段。它不会连接真实设备。加载成功只验证可用性，离线模型不保证选择示例动作。
 
 ### 4. 热拔出并移除包
 
@@ -96,6 +96,27 @@ python -B $cli --config $cfg list
 
 等 `desk` 也从宿主报告中消失后，运行 `python -B $cli --config $cfg uninstall --sha256 $hash`。停用撤销整条授权，卸载移除未被期望配置引用的包，两者都保留快照。最后在窗口一输入 `:quit`，等待有序退出。
 
+## Node SDK
+
+Node 26 加载 ESM，入口和 TypeScript 声明由根目录的 `@pcs/plugin-sdk` 导出。可在开发项目中安装已检出的固定版本（`npm install --ignore-scripts /path/to/pcs-sdk`）。运行期仅用 Node 内置模块。最小模板如下，清单参见 [sensor.json](examples/sensor.json)，将 runtime 改为 node。
+
+```js
+import { serve } from "@pcs/plugin-sdk";
+
+await serve({
+  async sense(ctx) {
+    if (ctx.settings.announce === true) await ctx.observe("模拟传感器已就绪。");
+  }
+});
+```
+
+用 `python -B pcs_plugin.py pack manifest.json entry.mjs output.pcsp --sdk` 内嵌 SDK，不读取入口的依赖树。多文件或 TypeScript 项目先自行合并成单个 ESM，保留一条独占一行的具名 SDK 导入，例如使用构建器的 `--external:@pcs/plugin-sdk` 选项。完整输出若已打包所有依赖则省略 `--sdk`。打包器不执行代码、不安装 npm 包，不接受指向子目录的运行期相对导入作为依赖清单。
+
+- [类型声明](node/index.d.mts)定义插件钩子。`activate(ctx)` 在 8 秒内完成，允许使用已授权的 `storage.load()` 和 `storage.compareExchange(revision,value)`。启动且授权后运行 `sense(ctx)`，`await ctx.observe(content, attachments?)` 返回路由序号。至多 8 个服务请求并发，单次限时 8 秒。
+- `execute(session)` 返回 JSON 或抛错。每次外部效果前调用 `session.check()`。按 `session.signal` 取消任务，按 `ctx.signal` 停止实例，`stop()` 在 750 ms 内回收资源。不要阻塞事件循环。
+- `await session.boundary(committed,blocked?)` 暂停执行并接受修订，返回 running、blocked 或 yielding。blocked 仍可再请求边界，yielding 只能补报已承诺的前缀。续租不替代边界。`session.context()` 获取授权投影，`await session.changed(version)` 等待更新。通过 `report({start,end,evidence,text})` 分别提交 generated 或 executed 连续前缀，`usage(units)` 单独报告用量。
+- `port(ctx,frame)` 处理宿主请求或事件，`ctx.ports.send(channel,json,data?)` 发送事件。二进制载荷不写日志。授权、会话、原生目录及跨语言限制见[扩展契约](PLUGIN_API.md#可选通信扩展)。
+
 ## Python SDK
 
 实现 `Plugin` 的异步钩子，调用 `MyPlugin().run()`。进程收到宿主引导后自动建立控制与数据连接。Windows 使用 Python 默认的 Proactor 事件循环，Unix 使用域套接字。请勿阻塞事件循环、吞掉任务取消或自行启动第二个会话。
@@ -108,7 +129,7 @@ python -B $cli --config $cfg list
 
 ## 分发、升级与回退
 
-- `pack --sdk` 会将 `pcs_sdk.py` 和 `pcs_wire.py` 复制进 Python 插件。对外分发时，请在 `.pcsp` 旁附上 [LICENSE](LICENSE)，保留适用的声明并标注对 SDK 文件的修改。原生插件还须核对实际随二进制分发的依赖。独立插件自身的许可证由其权利人指定。
+- `pack --sdk` 会将 `pcs_sdk.py` 和 `pcs_wire.py` 复制进 Python 插件，或将 Node SDK 内嵌到 ESM 入口。对外分发时，请在 `.pcsp` 旁附上 [LICENSE](LICENSE)，保留适用的声明并标注对 SDK 文件的修改。原生插件还须核对实际随二进制分发的依赖。独立插件自身的许可证由其权利人指定。
 - 对外分发 `.pcsp`、版本说明、所需运行时和可信摘要。原生程序还需匹配操作系统和处理器。不要分发实例目录、授权、配对材料或快照。第三方依赖需由开发者预先打进单文件，工具不会联网安装。
 - 包缓存位于配置目录的 `extensions/<sha256>.pcsp`。升级时保留旧包，安装新版后对同一实例重新执行 `enable`，传入**新摘要和全部授权**。同一实例切换到另一个插件 ID 前先停用。回退时对已启用的同一插件使用 `rollback`，指定另一个已安装的摘要。工具不会根据版本号自动挑选旧版。
 - 例如在上面的 `desk` 已升级且旧包仍在时，运行 `python -B $cli --config $cfg rollback desk --sha256 $hash --arena public --action read --storage --trust-code`。这只回退代码与实例配置。快照不会倒退，版本不兼容时请停机并恢复匹配备份。升级前先正常退出并备份完整实例和外置数据。
@@ -118,7 +139,7 @@ python -B $cli --config $cfg list
 
 | 场景 | 操作 |
 |---|---|
-| 权限调整 | 重新执行 `enable INSTANCE` 或 `rollback INSTANCE`。必填 `--sha256`、`--arena` 和 `--trust-code`，场域从 `public`、`group`、`private` 中选一个。至少给 `--observe` 或一项 `--action NAME`，多项动作重复给出。仅可授予清单声明的能力。 |
+| 权限调整 | 重新执行 `enable INSTANCE` 或 `rollback INSTANCE`。必填 `--sha256`、`--arena` 和 `--trust-code`，场域从 `public`、`group`、`private` 中选一个。可用 `--observe` 或一项以上 `--action NAME`，也可用 `--feature interaction.v1` [仅授权账号交互](PLUGIN_API.md#仅授权账号交互)。仅可授予清单声明的能力。 |
 | 资源与投影 | 清单动作声明了 `resource` 时，启用该动作必须同时给出 `--resource ACTION=ID`。授予持续动作后可逐项加 `--project style`、`--project mood`、`--project goals`、`--project memories`、`--project decisions`，默认均不授予。启用与回退都要完整重授。 |
 | 运行时与配置 | `--interpreter` 指向可信解释器绝对路径。默认 Python 使用当前解释器，Node 查找 PATH 中的绝对目录，原生程序省略此项。Node 的 `--allow-net` 用于连接本地管道，同时允许联网。`--settings` 指向无 BOM 的 UTF-8 JSON 对象文件，紧凑编码最多 8 KiB，省略即空对象。请勿存密钥。 |
 | 文件拒绝或摘要不符 | 使用已存在的配置目录，检查路径中是否有 `..`、重定向、链接或保留设备名。整包最多 16 MiB。不要原地编辑已安装包，重新取得可信版本。宿主加载时校验摘要，不持续扫描包内容。 |

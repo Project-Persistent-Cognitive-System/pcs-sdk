@@ -25,6 +25,7 @@ message Envelope {
     Project project = 17;
     Report report = 18;
     Usage usage = 19;
+    Port port = 20;
   }
 }
 message Empty {}
@@ -39,6 +40,14 @@ message Activate {
   repeated string actions = 7;
   bool storage = 8;
   bytes settings_json = 9;
+  repeated string features = 10;
+}
+// Data lane only. Zero denotes a one-way event. Replies echo the host ID.
+message Port {
+  string channel = 1;
+  uint64 id = 2;
+  bytes json = 3;
+  bytes data = 4;
 }
 // Absolute deadlines in Unix milliseconds are converted once to a capped
 // monotonic deadline on receipt. Renew never changes revision or intent.

@@ -12,7 +12,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{broadcast, oneshot};
 
 #[derive(Clone)]
 pub struct PluginContext {
@@ -26,6 +26,46 @@ pub struct PluginContext {
     pub actions: Vec<String>,
     pub observer: Observer,
     pub storage: Storage,
+    pub ports: Ports,
+}
+
+/// Optional generation-scoped ports. Subscribe during activation to receive
+/// the first packet. Lagged receivers must invalidate any partial media state.
+#[derive(Clone)]
+pub struct Ports {
+    channels: Arc<[String]>,
+    incoming: broadcast::Sender<wire::Port>,
+    services: Arc<Services>,
+}
+
+impl Ports {
+    pub fn enabled(&self, channel: &str) -> bool {
+        channel != "native.v1" && self.channels.iter().any(|item| item == channel)
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<wire::Port> {
+        self.incoming.subscribe()
+    }
+
+    /// Events use ID zero. For responses, echo the host's ID and channel.
+    pub fn try_send(&self, frame: wire::Port) -> Result<()> {
+        if !self.services.started.load(Ordering::Acquire)
+            || !self.enabled(&frame.channel)
+            || !frame.valid()
+        {
+            return Err("port unavailable".into());
+        }
+        self.services.data.try_send(Body::Port(frame))?;
+        Ok(())
+    }
+
+    pub(crate) fn accept(&self, frame: wire::Port) -> Result<()> {
+        if !self.enabled(&frame.channel) {
+            return Err("unnegotiated port".into());
+        }
+        let _ = self.incoming.send(frame);
+        Ok(())
+    }
 }
 
 pub struct Observation {
@@ -153,7 +193,18 @@ impl Services {
         generation: String,
         a: wire::Activate,
     ) -> Result<PluginContext> {
+        if a.features.iter().enumerate().any(|(i, f)| {
+            !matches!(f.as_str(), "endpoint.v1" | "interaction.v1" | "media.v1")
+                || a.features[..i].contains(f)
+        }) {
+            return Err("invalid native plugin features".into());
+        }
         Ok(PluginContext {
+            ports: Ports {
+                channels: a.features.into(),
+                incoming: broadcast::channel(16).0,
+                services: self.clone(),
+            },
             id: a.id,
             instance: a.instance,
             version: a.version,
